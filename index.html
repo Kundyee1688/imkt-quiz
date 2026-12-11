@@ -246,7 +246,45 @@ textarea.note:focus{border-color:var(--pri2)}
 .seg button{flex:1;padding:9px;border-radius:10px;font-size:13.5px;color:var(--sub);font-weight:600}
 .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.08)}
 .searchbox{display:flex;gap:8px;align-items:center;background:#fff;border-radius:12px;padding:11px 13px;box-shadow:var(--shadow)}
-.searchbox input{flex:1;border:0;outline:none;font:15px inherit;background:transparent}</style>
+.searchbox input{flex:1;border:0;outline:none;font:15px inherit;background:transparent}
+/* ===== 整卷考试 ===== */
+.pbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:10px 14px;box-sizing:border-box;max-width:100%;overflow:hidden;
+  background:rgba(242,244,248,.95);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.pbar .pn{font-size:12.5px;font-weight:700;color:var(--pri);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pbar .bar{flex:1;height:6px;background:#e6eaf3}
+.pbar .tm{font-size:13px;font-weight:700;color:var(--pri);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pbar .tm.low{color:var(--bad)}
+.pbar .btn{flex:0 0 auto;width:auto;display:inline-block;padding:7px 13px;font-size:13px;border-radius:10px}
+.ptip{padding:10px 16px 0;line-height:1.6}
+.psec{margin:22px 16px 2px;padding:9px 12px;border-radius:10px;background:#eef1fb;color:var(--pri);
+  display:flex;align-items:baseline;gap:8px;font-size:14.5px}
+.psec span{font-size:11.5px;font-weight:500;color:var(--sub)}
+.pq{padding:16px 16px 6px;border-bottom:1px solid #eef0f5;background:#fff}
+.pq:nth-child(even){background:#fff}
+.pqh{display:flex;align-items:center;gap:8px;margin-bottom:9px}
+.pno{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:22px;padding:0 5px;
+  border-radius:7px;background:#eef1fb;color:var(--pri);font-size:12px;font-weight:700}
+.pq .stem{font-size:15.5px;line-height:1.7;margin:0 0 11px}
+.popt .opt{margin-bottom:9px;padding:11px 13px}
+.popt .opt:last-child{margin-bottom:6px}
+.pq .popt .opt.sel{border-color:var(--pri);background:#f3f6ff}
+.pq .popt .opt.sel .k{background:var(--pri);color:#fff;border-color:var(--pri)}
+
+/* 错题解析 */
+.wq{border-top:1px solid var(--line);padding:11px 0}
+.wq summary{display:flex;gap:8px;align-items:flex-start;cursor:pointer;list-style:none;font-size:14px;line-height:1.6}
+.wq summary::-webkit-details-marker{display:none}
+.wq summary::after{content:'▾';color:#b6bdcb;font-size:12px;margin-left:4px;flex:0 0 auto}
+.wq[open] summary::after{content:'▴'}
+.wqstem{flex:1;color:var(--ink)}
+.wqbody{padding:6px 0 2px 32px}
+.wqbody .kv{font-size:13px;margin-bottom:6px}
+.wbad{color:var(--bad);font-weight:700}
+.wok{color:var(--ok);font-weight:700}
+.wtext{font-size:13px;line-height:1.75;color:#3c4454;margin-top:8px;background:#fafbfd;
+  border:1px solid #eef0f5;border-radius:9px;padding:9px 11px}
+.pbar .bar{min-width:0}
+</style>
 </head>
 <body>
 <div class="app" id="app"></div>
@@ -342,12 +380,22 @@ textarea.note:focus{border-color:var(--pri2)}
     if (r.wrong >= 3 && !r.mastered) w = Math.max(w, 4);
     return Math.max(w, 0.25);
   }
-  function sampleWeighted(pool, n) {
+  /* 考试抽题权重（分档差异极大，保证「未做/做错」优先于「已做对」）：
+     A 没做过 = 1；B 做错过且未攻克 = .4；C 做错过但后来做对 = .05；D 做对过 = .004 */
+  function examWeight(q) {
+    const r = S.rec[q.id];
+    if (!r || !r.seen) return 1;
+    if (r.wrong > 0 && !r.mastered) return r.lastRight ? 0.05 : 0.4;
+    if (r.lastRight) return 0.004;
+    return 0.1;
+  }
+  function sampleWeighted(pool, n, wf) {
     const arr = pool.slice(), out = [];
     n = Math.min(n, arr.length);
+    const W = wf || weight;
     while (out.length < n && arr.length) {
       let total = 0; const ws = new Array(arr.length);
-      for (let i = 0; i < arr.length; i++) { const w = weight(arr[i]); ws[i] = w; total += w; }
+      for (let i = 0; i < arr.length; i++) { const w = W(arr[i]); ws[i] = w; total += w; }
       let r = Math.random() * total, idx = arr.length - 1;
       for (let i = 0; i < arr.length; i++) { r -= ws[i]; if (r <= 0) { idx = i; break; } }
       out.push(arr[idx]); arr.splice(idx, 1);
@@ -434,7 +482,7 @@ textarea.note:focus{border-color:var(--pri2)}
     const last = S.sessions[0];
     const sess = S.session;
     const resume = sess && !sess.submitted && sess.mode !== 'review'
-      ? `<button class="btn sec" style="margin-top:10px" data-act="resume">继续上次答题 · 第 ${sess.i + 1}/${sess.ids.length} 题</button>` : '';
+      ? `<button class="btn sec" style="margin-top:10px" data-act="resume">继续上次${sess.paper ? '试卷 · 已答 ' + Object.keys(sess.ans || {}).length + '/' + sess.ids.length : '答题 · 第 ' + (sess.i + 1) + '/' + sess.ids.length + ' 题'}</button>` : '';
     return `
     <div class="top">
       <div><h1>高级工刷题机</h1><div class="sub">互联网营销师（直播销售员）</div></div>
@@ -552,6 +600,7 @@ textarea.note:focus{border-color:var(--pri2)}
     S.session = {
       mode: opts.mode, title: opts.title, ids: opts.ids, i: 0,
       ans: {}, results: {}, submitted: false, instant: !!opts.instant,
+      paper: !!opts.paper,
       limit: opts.limit || 0, startedAt: Date.now()
     };
     save(); go('quiz');
@@ -584,6 +633,19 @@ textarea.note:focus{border-color:var(--pri2)}
     if (FIN_KW.some(k => txt.indexOf(k) >= 0)) b *= 1.5;
     return b;
   }
+  /* 优先级：没做过 / 做错未攻克 */
+  function isHiQ(q) {
+    const r = S.rec[q.id];
+    return !r || !r.seen || (r.wrong > 0 && !r.mastered);
+  }
+  function hiRatioOf(arr) {
+    if (!arr || !arr.length) return 0;
+    let n = 0; arr.forEach(q => { if (isHiQ(q)) n++; });
+    return n / arr.length;
+  }
+  /* 把「未做/错题占比」折算成配额乘数，做过且做对的考点/模块自动让位 */
+  function freshBoost(ratio) { return 0.12 + 0.88 * ratio; }
+
   function buildExam(boosted, title) {
     const st = S.settings;
     const plan = [['S', st.singles], ['M', st.multiples], ['T', st.judge]];
@@ -596,14 +658,14 @@ textarea.note:focus{border-color:var(--pri2)}
       if (boosted) {
         const fPool = QS.filter(q => q.type === type && !used.has(q.id) && isFinQ(q));
         const fq = Math.min(Math.round(quota * 0.15), fPool.length);
-        sampleWeighted(fPool, fq).forEach(q => { used.add(q.id); picked.push(q); finPicked++; });
+        sampleWeighted(fPool, fq, examWeight).forEach(q => { used.add(q.id); picked.push(q); finPicked++; });
       }
       const avail = QS.filter(q => q.type === type && !used.has(q.id));
       const modOf = q => { const sp = q.p && SYLMAP[q.p]; return (sp && sp.mod) || '其他综合'; };
       const poolByMod = {};
       avail.forEach(q => { const m = modOf(q); (poolByMod[m] = poolByMod[m] || []).push(q); });
       /* 第一层：按模块权重分配题量 */
-      const modW = Object.keys(poolByMod).map(m => ({ key: m, w: (MODW[m] || 1) * pointBoost({ mod: m, name: '' }, boosted) }));
+      const modW = Object.keys(poolByMod).map(m => ({ key: m, w: (MODW[m] || 1) * pointBoost({ mod: m, name: '' }, boosted) * freshBoost(hiRatioOf(poolByMod[m])) }));
       let left = quota - finPicked;
       while (left > 0) {
         const live = modW.filter(x => (poolByMod[x.key] || []).length);
@@ -620,14 +682,14 @@ textarea.note:focus{border-color:var(--pri2)}
           pool.forEach(q => { if (q.p) (pts[q.p] = pts[q.p] || []).push(q); });
           const byPoint = Object.keys(pts).map(no => {
             const sp = SYLMAP[+no] || {};
-            return { key: +no, w: (sp.w || 1) * pointBoost(sp, boosted) * Math.min(1, pts[no].length / 2) };
+            return { key: +no, w: (sp.w || 1) * pointBoost(sp, boosted) * Math.min(1, pts[no].length / 2) * freshBoost(hiRatioOf(pts[no])) };
           });
           const q2 = allocByWeight(want, byPoint);
           let gotMod = 0;
           Object.keys(q2).forEach(no => {
             const pp = pts[+no] || [];
             const n = Math.min(q2[no], pp.length);
-            sampleWeighted(pp, n).forEach(q => { if (!used.has(q.id)) { used.add(q.id); picked.push(q); gotMod++; } });
+            sampleWeighted(pp, n, examWeight).forEach(q => { if (!used.has(q.id)) { used.add(q.id); picked.push(q); gotMod++; } });
           });
           usedNow += gotMod;
           poolByMod[m] = poolByMod[m].filter(q => !used.has(q.id));
@@ -638,9 +700,11 @@ textarea.note:focus{border-color:var(--pri2)}
       }
     });
     if (!picked.length) return alert('题库为空');
+    /* 保持「单选 → 多选 → 判断」的原卷顺序，不混排 */
+    const ordered = ['S', 'M', 'T'].reduce((acc, t) => acc.concat(picked.filter(q => q.type === t)), []);
     newSession({
       mode: 'exam', title: title,
-      ids: shuffle(picked.map(q => q.id)), instant: st.instant, limit: st.limit * 60
+      ids: ordered.map(q => q.id), instant: false, paper: true, limit: st.limit * 60
     });
   }
   function startWeightedExam() { buildExam(false, '权重组卷'); }
@@ -685,9 +749,86 @@ textarea.note:focus{border-color:var(--pri2)}
     return [s1, s2, tail].filter(Boolean).join('<br>');
   }
 
+
+  /* ---------------- 整卷考试 ---------------- */
+  function optTextOf(q, k) {
+    if (!k) return '未作答';
+    if (q.type === 'T') return k === 'T' ? '正确' : '错误';
+    const i = 'ABCDE'.indexOf(k);
+    return i >= 0 && q.options && q.options[i] !== undefined ? k + '.' + q.options[i] : k;
+  }
+  function paperOpt(q, g, k, text) {
+    const on = q.type === 'M' ? g.indexOf(k) >= 0 : g === k;
+    const mk = k === 'T' ? '对' : k === 'F' ? '错' : k;
+    return `<button class="opt ${on ? 'sel' : ''}" data-act="pick" data-val="${k}" data-q="${q.id}">
+      <span class="k">${mk}</span><span class="x">${esc(text)}</span></button>`;
+  }
+  function paperItem(q, i) {
+    const s = S.session;
+    const g = s.ans[q.id] || '';
+    const opts = q.type === 'T'
+      ? [['T', '正确'], ['F', '错误']].map(([k, l]) => paperOpt(q, g, k, l)).join('')
+      : q.options.map((o, ix) => paperOpt(q, g, 'ABCDE'[ix], o)).join('');
+    return `<div class="pq" data-qbox="${q.id}">
+      <div class="pqh"><span class="pno">${i + 1}</span>
+        <span class="pill ${PILL[q.type]}">${TYPE_LABEL[q.type]}</span>
+        <span class="tiny muted">${esc(q.cat || '')}</span></div>
+      <div class="stem">${esc(q.stem)}</div>
+      <div class="popt">${opts}</div>
+    </div>`;
+  }
+  function VIEWS_paper() {
+    const s = S.session;
+    if (!s) return VIEWS_home();
+    if (s.submitted) return VIEWS_result();
+    const total = s.ids.length;
+    const doneCount = Object.keys(s.ans).length;
+    const left = s.limit ? s.startedAt + s.limit * 1000 - Date.now() : 0;
+    const SEC = { S: '一、单项选择题', M: '二、多项选择题', T: '三、判断题' };
+    const CNT = { S: 0, M: 0, T: 0 };
+    s.ids.forEach(id => { const q = QMAP.get(id); if (q) CNT[q.type]++; });
+    let body = '', lastT = '';
+    s.ids.forEach((id, i) => {
+      const q = QMAP.get(id); if (!q) return;
+      if (q.type !== lastT) {
+        const unit = q.type === 'S' ? '每题 0.5 分' : '每题 1 分';
+        body += `<div class="psec"><b>${SEC[q.type]}</b><span>共 ${CNT[q.type]} 题 · ${unit}</span></div>`;
+        lastT = q.type;
+      }
+      body += paperItem(q, i);
+    });
+    return `
+    <div class="pbar">
+      <span class="pn" id="pdone">${doneCount}/${total}</span>
+      <div class="bar"><i id="pbarfill" style="width:${Math.round(doneCount / total * 100)}%"></i></div>
+      <span class="tm ${left < 300000 ? 'low' : ''}" id="tmleft">${fmtTime(left / 1000)}</span>
+      <button class="btn" data-act="submit">交卷</button>
+    </div>
+    <div class="ptip tiny muted">整卷作答：单选 → 多选 → 判断，答题过程中不判分、不显示答案，交卷后统一评分并逐题解析错题。</div>
+    ${body}
+    <div class="btnrow" style="margin-top:20px"><button class="btn" data-act="submit">交卷并查看成绩</button></div>
+    <div class="btnrow"><button class="btn line" data-act="exit-quiz">退出考试</button></div>
+    <div style="height:12px"></div>`;
+  }
+  function refreshPaper(qid) {
+    const s = S.session, q = QMAP.get(Number(qid));
+    qid = Number(qid);
+    if (!s || !q) return;
+    const g = s.ans[qid] || '';
+    const box = document.querySelector('[data-qbox="' + qid + '"]');
+    if (box) box.querySelectorAll('.opt').forEach(b => {
+      const k = b.dataset.val;
+      b.classList.toggle('sel', q.type === 'M' ? g.indexOf(k) >= 0 : g === k);
+    });
+    const n = Object.keys(s.ans).length, t = s.ids.length;
+    const d1 = document.getElementById('pdone'); if (d1) d1.textContent = n + '/' + t;
+    const d2 = document.getElementById('pbarfill'); if (d2) d2.style.width = Math.round(n / t * 100) + '%';
+  }
+
   function VIEWS_quiz() {
     const s = S.session;
     if (!s) return VIEWS_home();
+    if (s.paper) return VIEWS_paper();
     const q = QMAP.get(s.ids[s.i]);
     if (!q) return VIEWS_home();
     const given = s.ans[q.id] || '';
@@ -864,6 +1005,46 @@ textarea.note:focus{border-color:var(--pri2)}
     S.sessions = S.sessions.slice(0, 40);
     save(); go('result');
   }
+
+  /* ---------------- 错题解析块 ---------------- */
+  function wrongWhy(q, g) {
+    if (!g) return '<b>为什么错：</b>这道题空着没答，属于知识盲区，先把对应考点过一遍再回来做。';
+    if (q.type === 'M') {
+      const miss = q.ans.split('').filter(k => g.indexOf(k) < 0);
+      const extra = g.split('').filter(k => q.ans.indexOf(k) < 0);
+      const parts = [];
+      if (miss.length) parts.push('漏选 ' + miss.join('') + '（' + miss.map(k => optTextOf(q, k)).join('；') + '）');
+      if (extra.length) parts.push('多选了 ' + extra.join('') + '（' + extra.map(k => optTextOf(q, k)).join('；') + '）');
+      return '<b>为什么错：</b>多选题错在' + parts.join('，同时') + '。多选题按全对计分，漏一个、多一个都是 0 分。';
+    }
+    return '<b>为什么错：</b>你选了「' + esc(optTextOf(q, g)) + '」，正确答案是「' + esc(optTextOf(q, q.ans)) + '」。' +
+      '两者的差别就是这道题的考点边界。';
+  }
+  function wrongBlock(ids, results) {
+    const s = S.session;
+    if (!s || !s.submitted) return '';
+    const wids = (ids || []).filter(id => !results[id]);
+    if (!wids.length) return `<div class="card"><div class="kv"><b>全部答对</b></div><div class="tiny muted" style="margin-top:6px">这套卷没有错题，可以继续下一套。</div></div>`;
+    return `<div class="card">
+      <div class="kv"><b>错题解析 · ${wids.length} 题</b><span class="tiny muted">答错的已进错题本</span></div>
+      <div class="tiny muted" style="margin:6px 0 2px">只列做错和漏做的题；点标题展开，未作答的不计入错题本。</div>
+      ${wids.map((id, k) => {
+        const q = QMAP.get(id); if (!q) return '';
+        const g = s.ans[id] || '';
+        const sp = q.p ? SYLMAP[q.p] : null;
+        return `<details class="wq">
+          <summary><span class="pno">${k + 1}</span><span class="wqstem">${esc(q.stem)}</span></summary>
+          <div class="wqbody">
+            <div class="kv"><span>你的作答</span><b class="wbad">${esc(optTextOf(q, g))}</b></div>
+            <div class="kv"><span>正确答案</span><b class="wok">${esc(optTextOf(q, q.ans))}</b></div>
+            <div class="wtext">${wrongWhy(q, g)}</div>
+            <div class="wtext">${explainBody(q)}</div>
+            ${sp ? `<div class="tiny muted" style="margin-top:6px">依据考点：${esc(sp.name)}</div>` : ''}
+          </div></details>`;
+      }).join('')}
+    </div>`;
+  }
+
   function VIEWS_result() {
     const s = S.session;
     const d = P.ids ? P : (s ? { ids: s.ids, total: s.ids.length, correct: s.ids.filter(id => s.results[id]).length, title: s.title, mode: s.mode } : null);
@@ -892,6 +1073,7 @@ textarea.note:focus{border-color:var(--pri2)}
       <div class="kv" style="margin-top:10px"><span>多选</span><b>${byType.M[1] ? byType.M[0] + ' / ' + byType.M[1] : '—'}</b></div>
       <div class="kv" style="margin-top:10px"><span>判断</span><b>${byType.T[1] ? byType.T[0] + ' / ' + byType.T[1] : '—'}</b></div>
     </div>
+    ${wrongBlock(d.ids, results)}
     <div class="btnrow">
       <button class="btn sec" data-act="review">逐题解析</button>
       <button class="btn" data-act="again">${d.mode === 'exam' ? '再来一套' : '再练一组'}</button>
@@ -1303,6 +1485,19 @@ textarea.note:focus{border-color:var(--pri2)}
     const act = t.dataset.act, val = t.dataset.val;
     if (act === 'pick') {
       const s = S.session; if (!s) return;
+      if (s.paper) {
+        const qid = Number(t.dataset.q); const q = QMAP.get(qid);
+        if (!q || s.submitted) return;
+        if (q.type === 'M') {
+          let cur = s.ans[qid] || '';
+          cur = cur.indexOf(val) >= 0 ? cur.replace(val, '') : (cur + val).split('').sort().join('');
+          s.ans[qid] = cur;
+        } else {
+          s.ans[qid] = val;
+        }
+        save(); refreshPaper(qid);
+        return;
+      }
       const q = QMAP.get(s.ids[s.i]);
       const showRes = s.mode === 'review' ? true : (s.instant ? Object.prototype.hasOwnProperty.call(s.results, q.id) : s.submitted);
       if (showRes) return;
