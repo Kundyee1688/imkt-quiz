@@ -313,7 +313,7 @@ textarea.note:focus{border-color:var(--pri2)}
   function defaults() {
     return {
       rec: {}, log: {}, sessions: [], session: null,
-      settings: { singles: 120, multiples: 30, judge: 10, limit: 120, practiceN: 20, instant: true, autoMaster: true, showCat: true, paperVer: 2 }
+      settings: { singles: 120, multiples: 20, judge: 40, limit: 120, practiceN: 20, instant: true, autoMaster: true, showCat: true, paperVer: 3 }
     };
   }
   function load() {
@@ -322,7 +322,7 @@ textarea.note:focus{border-color:var(--pri2)}
       if (!raw) return defaults();
       const o = JSON.parse(raw);
       const st = Object.assign(defaults().settings, o.settings || {});
-      if (st.paperVer !== 2) { st.singles = 120; st.multiples = 30; st.judge = 10; st.limit = 120; st.paperVer = 2; }
+      if (st.paperVer !== 3) { st.singles = 120; st.multiples = 20; st.judge = 40; st.limit = 120; st.paperVer = 3; }
       return Object.assign(defaults(), o, { settings: st });
     } catch (e) { storageOK = false; return defaults(); }
   }
@@ -359,7 +359,7 @@ textarea.note:focus{border-color:var(--pri2)}
   function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
   function isCorrect(q, given) { return !!given && given === q.ans; }
   /* 实考分值：单选 0.5 分、多选 1 分、判断 1 分，满分 100 */
-  const SCORE = { S: 0.5, M: 1, T: 1 };
+  const SCORE = { S: 0.5, M: 1, T: 0.5 };
   function scoreOf(ids, results) {
     let got = 0, full = 0;
     (ids || []).forEach(id => {
@@ -491,7 +491,7 @@ textarea.note:focus{border-color:var(--pri2)}
     <div class="hero">
       <div class="tag">全真模拟</div>
       <h2>${S.settings.singles + S.settings.multiples + S.settings.judge} 题 · ${S.settings.limit} 分钟</h2>
-      <p>单选 ${S.settings.singles}×0.5 · 多选 ${S.settings.multiples}×1 · 判断 ${S.settings.judge}×1 = 100 分</p>
+      <p>单选 ${S.settings.singles}×${SCORE.S} · 多选 ${S.settings.multiples}×${SCORE.M} · 判断 ${S.settings.judge}×${SCORE.T} = ${S.settings.singles * SCORE.S + S.settings.multiples * SCORE.M + S.settings.judge * SCORE.T} 分</p>
       <div class="row">
         <button class="btn-hero" data-act="start-exam">开始考试</button>
         <button class="btn-ghost-hero" data-act="go" data-val="practice">专项练习</button>
@@ -791,7 +791,7 @@ textarea.note:focus{border-color:var(--pri2)}
     s.ids.forEach((id, i) => {
       const q = QMAP.get(id); if (!q) return;
       if (q.type !== lastT) {
-        const unit = q.type === 'S' ? '每题 0.5 分' : '每题 1 分';
+        const unit = '每题 ' + SCORE[q.type] + ' 分';
         body += `<div class="psec"><b>${SEC[q.type]}</b><span>共 ${CNT[q.type]} 题 · ${unit}</span></div>`;
         lastT = q.type;
       }
@@ -1342,12 +1342,12 @@ textarea.note:focus{border-color:var(--pri2)}
     <div class="card">
       ${row('单选题数', '每题 0.5 分', 'singles', st.singles, 10)}
       ${row('多选题数', '每题 1 分', 'multiples', st.multiples, 5)}
-      ${row('判断题数', '每题 1 分', 'judge', st.judge, 5)}
+      ${row('判断题数', '每题 0.5 分', 'judge', st.judge, 10)}
       ${row('考试时长', '分钟', 'limit', st.limit, 15)}
       ${row('练习题量', '每组练习题数', 'practiceN', st.practiceN, 10)}
     </div>
-    <div class="btnrow"><button class="btn line" style="white-space:normal;line-height:1.4" data-act="paper-real">还原真实考卷 120/30/10（满分 100）</button></div>
-    <div class="tiny muted" style="margin:10px 2px 0">当前满分 ${st.singles * 0.5 + st.multiples + st.judge} 分（单选 0.5 · 多选 1 · 判断 1）</div>
+    <div class="btnrow"><button class="btn line" style="white-space:normal;line-height:1.4" data-act="paper-real">还原真实考卷 120/20/40（满分 100）</button></div>
+    <div class="tiny muted" style="margin:10px 2px 0">当前满分 ${st.singles * SCORE.S + st.multiples * SCORE.M + st.judge * SCORE.T} 分（单选 0.5 · 多选 1 · 判断 0.5）</div>
     <div class="card" style="margin-top:12px">
       <div class="field"><div class="l"><b>即时判分</b><span>选完立刻出对错、正确答案与解析（关闭则交卷后统一看）</span></div>
         <div class="switch ${st.instant ? 'on' : ''}" data-act="toggle" data-val="instant"></div></div>
@@ -1463,7 +1463,7 @@ textarea.note:focus{border-color:var(--pri2)}
       save(); render();
     },
     'paper-real': () => {
-      Object.assign(S.settings, { singles: 120, multiples: 30, judge: 10, limit: 120, paperVer: 2 });
+      Object.assign(S.settings, { singles: 120, multiples: 20, judge: 40, limit: 120, paperVer: 3 });
       save(); render();
     },
     toggle: (v) => { S.settings[v] = !S.settings[v]; save(); render(); },
